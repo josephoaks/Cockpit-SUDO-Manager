@@ -193,7 +193,18 @@ function RulesTable({ rules, onEdit, onDelete }) {
  * Application
  * ------------------------- */
 
+// Cockpit's own record of whether administrative access is on
+const superuser = cockpit.dbus(null, { bus: "internal" })
+  .proxy("cockpit.Superuser", "/superuser");
+
+// null while Cockpit is still checking or switching, then true or false
+function hasAdminAccess() {
+  if (!superuser.valid || superuser.Current === "init") return null;
+  return superuser.Current !== "none";
+}
+
 export default function Application() {
+  const [adminAccess, setAdminAccess] = useState(null);
   const [rules, setRules] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -201,21 +212,46 @@ export default function Application() {
   const [catalog, setCatalog] = useState({});
   const [editingRule, setEditingRule] = useState(null);
 
+  // Follow Cockpit's "Limited access" / "Administrative access" switch
   useEffect(() => {
+    const update = () => setAdminAccess(hasAdminAccess());
+    superuser.addEventListener("changed", update);
+    update();
+    return () => superuser.removeEventListener("changed", update);
+  }, []);
+
+  useEffect(() => {
+    if (!adminAccess) {
+      // Don't leave rules or open forms behind when access is turned off
+      setRules([]);
+      setCatalog({});
+      setModal(null);
+      setEditingRule(null);
+      setError(null);
+      setLoading(true);
+      return;
+    }
+
+    let cancelled = false;
+
     (async () => {
       try {
         const cat = await loadCommandCatalog();
-        setCatalog(cat);
         const out = await spawnBackend(["list"]);
+        if (cancelled) return;
+        setCatalog(cat);
         setRules(JSON.parse(out) || []);
         setLoading(false);
       } catch (err) {
+        if (cancelled) return;
         setError("Failed to load sudo rules");
         setLoading(false);
         console.error(err);
       }
     })();
-  }, []);
+
+    return () => { cancelled = true; };
+  }, [adminAccess]);
 
   const modalTitles = {
     user: editingRule ? "Edit Sudo User" : "Add Sudo User",
@@ -333,7 +369,7 @@ export default function Application() {
       <Card>
         <CardHeader
           actions={{
-            actions: (
+            actions: adminAccess && (
               <Dropdown label="Add">
                 <DropdownItem onClick={() => setModal("user")}>
                   Add Sudo User
@@ -352,8 +388,18 @@ export default function Application() {
         </CardHeader>
 
         <CardBody>
-          {loading && <Spinner size="xl" />}
-          {error && (
+          {adminAccess === false && (
+            <Alert
+              variant="info"
+              title="Administrative access required"
+              isInline
+            >
+              Sudo rules can only be viewed and changed with administrative
+              access. Select “Limited access” at the top of Cockpit to turn it on.
+            </Alert>
+          )}
+          {adminAccess !== false && loading && <Spinner size="xl" />}
+          {adminAccess && error && (
             <Alert
               variant="danger"
               title={error}
@@ -361,7 +407,7 @@ export default function Application() {
               actionClose={<Button variant="plain" onClick={() => setError(null)}>×</Button>}
             />
           )}
-          {!loading && !error && (
+          {adminAccess && !loading && !error && (
             <RulesTable
               rules={rules}
               onEdit={handleEdit}
