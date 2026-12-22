@@ -21,7 +21,6 @@
     }
   },
   "requires": {
-    "cockpit": ">=271",
-    "superuser": true
+    "cockpit": ">=271"
   }
 }

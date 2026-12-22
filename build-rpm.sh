@@ -20,6 +20,10 @@ mkdir -p "${PKGDIR}/sudo-manager"
 # Copy spec file to tarball root
 cp cockpit-sudo-manager.spec "${PKGDIR}/"
 
+# Copy LICENSE and README to tarball root (for rpmbuild %doc and %license)
+cp LICENSE "${PKGDIR}/"
+cp README.md "${PKGDIR}/"
+
 # Copy runtime files only (not source)
 cp -r dist/* "${PKGDIR}/sudo-manager/"
 cp -r backend "${PKGDIR}/sudo-manager/"

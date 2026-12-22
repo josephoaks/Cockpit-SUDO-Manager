@@ -38089,7 +38089,13 @@
       }
     ))))));
   }
+  var superuser = cockpit.dbus(null, { bus: "internal" }).proxy("cockpit.Superuser", "/superuser");
+  function hasAdminAccess() {
+    if (!superuser.valid || superuser.Current === "init") return null;
+    return superuser.Current !== "none";
+  }
   function Application() {
+    const [adminAccess, setAdminAccess] = (0, import_react48.useState)(null);
     const [rules, setRules] = (0, import_react48.useState)([]);
     const [loading, setLoading] = (0, import_react48.useState)(true);
     const [error, setError] = (0, import_react48.useState)(null);
@@ -38097,20 +38103,41 @@
     const [catalog, setCatalog] = (0, import_react48.useState)({});
     const [editingRule, setEditingRule] = (0, import_react48.useState)(null);
     (0, import_react48.useEffect)(() => {
+      const update = () => setAdminAccess(hasAdminAccess());
+      superuser.addEventListener("changed", update);
+      update();
+      return () => superuser.removeEventListener("changed", update);
+    }, []);
+    (0, import_react48.useEffect)(() => {
+      if (!adminAccess) {
+        setRules([]);
+        setCatalog({});
+        setModal(null);
+        setEditingRule(null);
+        setError(null);
+        setLoading(true);
+        return;
+      }
+      let cancelled = false;
       (async () => {
         try {
           const cat = await loadCommandCatalog();
-          setCatalog(cat);
           const out = await spawnBackend(["list"]);
+          if (cancelled) return;
+          setCatalog(cat);
           setRules(JSON.parse(out) || []);
           setLoading(false);
         } catch (err) {
+          if (cancelled) return;
           setError("Failed to load sudo rules");
           setLoading(false);
           console.error(err);
         }
       })();
-    }, []);
+      return () => {
+        cancelled = true;
+      };
+    }, [adminAccess]);
     const modalTitles = {
       user: editingRule ? "Edit Sudo User" : "Add Sudo User",
       group: editingRule ? "Edit Sudo Group" : "Add Sudo Group",
@@ -38199,11 +38226,19 @@
       CardHeader,
       {
         actions: {
-          actions: /* @__PURE__ */ import_react48.default.createElement(Dropdown3, { label: "Add" }, /* @__PURE__ */ import_react48.default.createElement(DropdownItem3, { onClick: () => setModal("user") }, "Add Sudo User"), /* @__PURE__ */ import_react48.default.createElement(DropdownItem3, { onClick: () => setModal("group") }, "Add Sudo Group"), /* @__PURE__ */ import_react48.default.createElement(DropdownItem3, { onClick: () => setModal("alias") }, "Add Sudo Alias"))
+          actions: adminAccess && /* @__PURE__ */ import_react48.default.createElement(Dropdown3, { label: "Add" }, /* @__PURE__ */ import_react48.default.createElement(DropdownItem3, { onClick: () => setModal("user") }, "Add Sudo User"), /* @__PURE__ */ import_react48.default.createElement(DropdownItem3, { onClick: () => setModal("group") }, "Add Sudo Group"), /* @__PURE__ */ import_react48.default.createElement(DropdownItem3, { onClick: () => setModal("alias") }, "Add Sudo Alias"))
         }
       },
       /* @__PURE__ */ import_react48.default.createElement(CardTitle, null, "Sudo Manager")
-    ), /* @__PURE__ */ import_react48.default.createElement(CardBody, null, loading && /* @__PURE__ */ import_react48.default.createElement(Spinner, { size: "xl" }), error && /* @__PURE__ */ import_react48.default.createElement(
+    ), /* @__PURE__ */ import_react48.default.createElement(CardBody, null, adminAccess === false && /* @__PURE__ */ import_react48.default.createElement(
+      Alert,
+      {
+        variant: "info",
+        title: "Administrative access required",
+        isInline: true
+      },
+      "Sudo rules can only be viewed and changed with administrative access. Select \u201CLimited access\u201D at the top of Cockpit to turn it on."
+    ), adminAccess !== false && loading && /* @__PURE__ */ import_react48.default.createElement(Spinner, { size: "xl" }), adminAccess && error && /* @__PURE__ */ import_react48.default.createElement(
       Alert,
       {
         variant: "danger",
@@ -38211,7 +38246,7 @@
         isInline: true,
         actionClose: /* @__PURE__ */ import_react48.default.createElement(Button, { variant: "plain", onClick: () => setError(null) }, "\xD7")
       }
-    ), !loading && !error && /* @__PURE__ */ import_react48.default.createElement(
+    ), adminAccess && !loading && !error && /* @__PURE__ */ import_react48.default.createElement(
       RulesTable,
       {
         rules,
